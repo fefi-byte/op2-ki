@@ -9,6 +9,23 @@ Dieses Repository enthält, was zum Spielen und Zuschauen gebraucht wird: die KI
 Missionen, dazu [`sim/`](sim/), das die KI ohne Spiel auf op2-sim (dem nativen Engine-Nachbau aus op2-rs) gegen sich
 selbst spielen lässt. Lern- und Messwerkzeuge gehören nicht dazu.
 
+## Neu in v2.0.0
+
+- **Mehr Basen:** ein Gründungsplaner entscheidet nach Nutzen gegen Kosten und Risiko, wann und wo weitere Basen
+  entstehen (Bakenfeld, Platz für die Kolonie, Zuflucht, Vorposten an der Front). Missionen befehlen Basen mit
+  `basis=x,y[,zweck][,bake]` und verfolgen sie über neue Rückmeldungen (10, 11, 12, 200+N); das alte `aussenposten=`
+  gilt weiter (Größe wird ignoriert). Ferne Basen entstehen per Konvoi, befohlene Basen bekommen Seltenerz, verlorene
+  werden neu gebaut.
+- **Große Karten und Weltkarten:** Karten bis 1024 × 512; auf Weltkarten (ab 512 Breite) rechnet die KI Abstände,
+  Gelände und Angriffswege über die Naht.
+- **Keine Ruckler mehr:** große Rechnungen sind über die Ticks verteilt; mit sechs KIs auf einer 512er-Karte dauert nach
+  dem Start kein Aufruf länger als 16 ms.
+- Gefechts- und Truppnetz sind fest eingebaut; Forschungskosten und Labortyp kommen aus dem Spiel statt aus einer Tabelle.
+- Der Rust-Code hat jetzt englische Bezeichner (`cpp::world::World`, `cpp::step`, ...). Missions-Schnittstelle,
+  DLL-Exporte und Rufnummern der Brücke sind unverändert: Missionen für 1.x laufen mit der neuen `op2ki.dll`.
+- Neu: [INTEGRATION.md](INTEGRATION.md), die vollständige Schnittstellenbeschreibung auf Englisch (Deutsch:
+  [EINBINDEN.md](EINBINDEN.md)).
+
 ## Spielen
 
 Fertige Dateien liegen in [`fertig/`](fertig/). In den Ordner `OPU` der Outpost-2-Installation (mit OPU-Update)
@@ -54,21 +71,21 @@ Rust ist jetzt ihre einzige Quelle; die Missionen enthalten keine eigene KI.
 
 | Bereich | Wo | Kurz |
 |---|---|---|
-| Ablauf | `kern/src/cpp/ablauf` | Start, Schritt je Tick, Stellschrauben, Spur |
-| Planung | `kern/src/cpp/planung` | Lagebild, Dringlichkeiten, was als Nächstes gebaut wird |
-| Bau | `kern/src/cpp/bau`, `vorplan.rs` | Bauplätze, Bebauungsplan, Röhren, Arbeiter |
-| Erz | `kern/src/cpp/erz` | Baken, Minen, Lastwagen-Routen, Seltenerz, Fahrzeugwahl |
-| Forschung | `kern/src/cpp/forschung` | feste Eröffnung (Kindergarten, Universität, Weg zum Lynx), danach Techbaum-Vorhersage (Nutzen je Kosten, Kampf-Anteil zehnfach, Panzerung gegen die Feindwaffen, Tempo, Voraussetzungen für Baubares, eine Linie halten), Labore, Ausbildung |
-| Kampf | `kern/src/cpp/kampf`, `paarung.rs` | frühe Wehr (frühester Angriff aus Lynx-Forschung, Bauzeit und Weg zur nächsten Feindbasis), Armee-Soll, Wachgebiet um alle Gebäude der Basis, Waffenwahl nach Paarungen, Zermürben, Basisangriff |
-| Gefecht | `gefecht.rs`, `gefecht_netz.rs` | Nahkampf mit einem gelernten Netz (`gefecht_netz.txt`) |
-| Zwei Wege | `parallel.rs`, `gelaende.rs` | Angriff über zwei getrennte Wege, wenn das Gelände sie hat |
-| Zweitbasis | `zweitbasis.rs` | Außenposten mit Kommandozentrale und Schmelze an einem fernen Bakenfeld, sobald die Hauptbasis steht, Erz übrig und Personal frei ist; im Missionsmodus eine unabhängige Basis mit eigenen Fabriken, Kolonie und Wache |
-| Gelände | `erweiterung.rs`, `kampf/marsch.rs` | Wache hinter dem Pass und Türme an Engstellen; die Angriffstruppe sammelt sich auf dem Marsch |
-| Missionsmodus | `modus.rs`, `bezirke.rs` | Schwierigkeit, Rollen, Außenposten auf Befehl; Bezirke, Röhren zuerst, Raumhafen-Festung |
-| Befehle der Mission | `befehl.rs` | Drehbuch-Phasen (Bau-, Forschungs-, Fahrzeuglisten), Angriffs- und Verteidigungsbefehle, Einstellungen im Spiel; Rückmeldungen an die Mission |
-| Mauern | `mauer.rs` | merkt sich aufgezeichnete Mauern, damit dort nichts anderes geplant wird; Bau-Reihenfolge: erst Gebäude mit Personal anschließen, dann Wachtürme (Röhre zur Kommandozentrale), zuletzt Mauern |
+| Ablauf | `kern/src/cpp/flow` | Start, Schritt je Tick, Stellschrauben, Spur |
+| Planung | `kern/src/cpp/planning` | Lagebild, Dringlichkeiten, was als Nächstes gebaut wird |
+| Bau | `kern/src/cpp/build`, `preplan.rs` | Bauplätze, Bebauungsplan, Röhren, Arbeiter |
+| Erz | `kern/src/cpp/ore` | Baken, Minen, Lastwagen-Routen, Seltenerz, Fahrzeugwahl |
+| Forschung | `kern/src/cpp/research` | feste Eröffnung (Kindergarten, Universität, Weg zum Lynx), danach Techbaum-Vorhersage (Nutzen je Kosten, Kampf-Anteil zehnfach, Panzerung gegen die Feindwaffen, Tempo, Voraussetzungen für Baubares, eine Linie halten), Labore, Ausbildung |
+| Kampf | `kern/src/cpp/combat`, `pairing.rs` | frühe Wehr (frühester Angriff aus Lynx-Forschung, Bauzeit und Weg zur nächsten Feindbasis), Armee-Soll, Wachgebiet um alle Gebäude der Basis, Waffenwahl nach Paarungen, Zermürben, Basisangriff |
+| Gefecht | `battle.rs`, `battle_net.rs` | Nahkampf mit einem gelernten Netz (`gefecht_netz.txt`) |
+| Zwei Wege | `parallel.rs`, `terrain.rs` | Angriff über zwei getrennte Wege, wenn das Gelände sie hat |
+| Weitere Basen | `second_base.rs`, `founding.rs`, `purposes.rs` | bis zu sieben weitere Basen: der Gründungsplaner wiegt Nutzen gegen Kosten und Risiko (Bakenfeld, Platz für die Kolonie, Zuflucht, Vorposten an der Front); jede Basis wird von daheim beliefert oder läuft selbstständig mit eigenen Fabriken, Kolonie und Wache; im Missionsmodus auch auf Befehl (`basis=`) |
+| Gelände | `expansion.rs`, `combat/march.rs` | Wache hinter dem Pass und Türme an Engstellen; die Angriffstruppe sammelt sich auf dem Marsch |
+| Missionsmodus | `mode.rs`, `roles.rs`, `districts.rs` | Schwierigkeit, Rollen, Basen auf Befehl; Bezirke, Röhren zuerst, Raumhafen-Festung |
+| Befehle der Mission | `order.rs` | Drehbuch-Phasen (Bau-, Forschungs-, Fahrzeuglisten), Angriffs- und Verteidigungsbefehle, Einstellungen im Spiel; Rückmeldungen an die Mission |
+| Mauern | `wall.rs` | merkt sich aufgezeichnete Mauern, damit dort nichts anderes geplant wird; Bau-Reihenfolge: erst Gebäude mit Personal anschließen, dann Wachtürme (Röhre zur Kommandozentrale), zuletzt Mauern |
 
-Die KI sieht das Spiel nur über den Trait `Welt` (`kern/src/cpp/welt.rs`). In der DLL setzt `dll/src/extern_welt.rs`
+Die KI sieht das Spiel nur über den Trait `World` (`kern/src/cpp/world.rs`). In der DLL setzt `dll/src/extern_world.rs`
 ihn auf eine Rufschnittstelle um, die die Mission übergibt; `missionen/gemeinsam/op2ki_bruecke.hpp` beantwortet die
 Rufe mit der OP2-API. Beide Dateien erzeugt `werkzeug/bruecke.py` aus dem Trait; eine Mission ist nur noch Kartendaten
 plus `op2ki::start` und `op2ki::schritt` (`missionen/gemeinsam/op2ki.hpp`).
@@ -76,18 +93,18 @@ plus `op2ki::start` und `op2ki::schritt` (`missionen/gemeinsam/op2ki.hpp`).
 ## Missionsmodus und eigene Missionen
 
 Mit `missionsModus=1` spielt die KI eine Mission statt eines Mehrspieler-Spiels: Schwierigkeit aus dem Spiel, Rollen
-(aggressiv, defensiv, Kolonie), Außenposten oder eine unabhängige zweite Basis auf Befehl, Bezirke und Mauern aus dem
+(aggressiv, defensiv, Kolonie, Plünderer), neue Basen auf Befehl (`basis=x,y[,zweck]`), Bezirke und Mauern aus dem
 Gelände, Armee mit Patrouille vor der Basis, Spinnen, Aufstieg zu Panther und Tiger, MHD- und Solarkraftwerk. Im Spiel
 kann die Mission Befehle geben (`op2ki::befehl`): Drehbuch-Phasen, in denen die KI nur baut und forscht, was man ihr
 sagt (die Grundversorgung hält die Kolonie am Leben), Angriffe mit Ziel, Art und Einheiten, Verteidigungsbefehle;
 `op2ki::status` meldet zurück, die Befehle überstehen Speichern/Laden. Für eine
 eigene Mission (oder aus einem Missions-Editor) braucht man nur drei Header und `op2ki.dll`, siehe
-[EINBINDEN.md](EINBINDEN.md).
+[EINBINDEN.md](EINBINDEN.md) (englisch: [INTEGRATION.md](INTEGRATION.md)).
 
 ## Simulator
 
 [`sim/`](sim/) spielt op2-ki gegen op2-ki auf op2-sim in Sekunden und schreibt dieselbe Spur wie das Spiel. Es ist auch
-die Beispiel-Umsetzung des `Welt`-Traits für eine andere Engine. Einrichten und Schalter in [sim/README.md](sim/README.md).
+die Beispiel-Umsetzung des `World`-Traits für eine andere Engine. Einrichten und Schalter in [sim/README.md](sim/README.md).
 
 ## Bauen
 

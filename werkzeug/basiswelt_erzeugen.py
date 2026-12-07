@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""basiswelt_erzeugen.py: erzeugt kern/src/cpp/basiswelt.rs aus dem Trait `Welt` (kern/src/cpp/welt.rs).
+"""basiswelt_erzeugen.py: erzeugt kern/src/cpp/base_world.rs aus dem Trait `World` (kern/src/cpp/world.rs).
 
 Die BasisWelt (Schritt 6.2, DOKU/basis-instanz.md) reicht jede Methode an die echte Welt weiter; nur die Aufzaehler der
 eigenen Einheiten (PlayerBuildingEnum, PlayerVehicleEnum, PlayerUnitEnum) laufen durch die Sicht der Basis. Nach jeder
@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 
 WURZEL = Path(__file__).resolve().parent.parent
-QUELLE = WURZEL / "kern/src/cpp/welt.rs"
-ZIEL = WURZEL / "kern/src/cpp/basiswelt.rs"
+QUELLE = WURZEL / "kern/src/cpp/world.rs"
+ZIEL = WURZEL / "kern/src/cpp/base_world.rs"
 GEFILTERT = {"PlayerBuildingEnum", "PlayerVehicleEnum", "PlayerUnitEnum"}
 
 
@@ -28,7 +28,7 @@ def teile(params: str) -> list[str]:
 
 
 s = QUELLE.read_text()
-a = s.index("pub trait Welt {")
+a = s.index("pub trait World {")
 e = s.index("\n}\n", a)
 koerper = s[a:e]
 methoden = []
@@ -40,10 +40,10 @@ for zeile in koerper.split("\n"):
     selbst, rest = ps[0], ps[1:]
     namen = [p.split(":")[0].strip().lstrip("_") for p in rest]
     sig = ", ".join([selbst] + [p.split(":", 1)[0].strip().lstrip("_") + ": " + p.split(":", 1)[1].strip() for p in rest])
-    aufruf = f"self.innen.{name}({', '.join(namen)})"
+    aufruf = f"self.inside.{name}({', '.join(namen)})"
     if name in GEFILTERT:
         p = namen[0]
-        rumpf = f"{{ let v = {aufruf}; self.sicht({p}, v) }}"
+        rumpf = f"{{ let v = {aufruf}; self.sight({p}, v) }}"
     else:
         rumpf = f"{{ {aufruf} }}"
     methoden.append(f"    fn {name}({sig}){(' ' + rueck) if rueck else ''} {rumpf}")
@@ -55,45 +55,59 @@ ZIEL.write_text(f'''//! ERZEUGT von werkzeug/basiswelt_erzeugen.py aus dem Trait
 //! BasisWelt (Basen als Instanzen, Schritt 6.2, DOKU/basis-instanz.md): die Welt aus Sicht einer Basis. Jede Methode
 //! geht an die echte Welt; nur die Aufzaehler der eigenen Einheiten ({", ".join(sorted(GEFILTERT))}) laufen
 //! durch die Sicht. Lager, Arbeiter, Forschung, Karte und raeumliche Aufzaehler bleiben spielerweit.
-#![allow(non_snake_case)]
 use super::*;
 
 /// Welche Einheiten eine Basis sieht
 #[derive(Clone, Copy, Debug)]
-pub enum Sicht {{
-    /// alle (Schritt 6.2: so wie bisher)
-    Alles,
-    /// nur die Einheiten der Basis k nach der Zuordnung (zweitbasis::Zuordnung); andere Spieler unveraendert.
-    /// Schritt 6.3: vorhanden, noch nicht eingeschaltet -- die Bereiche der Startbasis fuehren die Erzrouten, Reparatur und
-    /// Bauplaetze der Zweitbasen noch mit; scharf erst, wenn jede Basis ihre Bereiche selbst laeuft (6.4).
-    Basis(usize, super::zweitbasis::Zuordnung),
+pub enum Sight {{
+    /// alle (nur eine Basis, oder `ohneSicht`)
+    All,
+    /// nur die Einheiten der Basis k nach der Zuordnung (zweitbasis::Zuordnung, `basisVon`); andere Spieler unveraendert.
+    /// Schritt 6.3/6.4: eingeschaltet, sobald der Spieler mehr als eine Basis hat -- jede Basis fuehrt ihre Bereiche selbst.
+    Base(usize, super::second_base::Mapping),
 }}
 
-pub struct BasisWelt<'a> {{
-    pub innen: &'a mut dyn Welt,
-    pub art: Sicht,
+pub struct BaseWorld<'a> {{
+    pub inside: &'a mut dyn World,
+    pub kind: Sight,
 }}
 
-impl<'a> BasisWelt<'a> {{
-    pub fn neu(innen: &'a mut dyn Welt, art: Sicht) -> Self {{ BasisWelt {{ innen, art }} }}
+impl<'a> BaseWorld<'a> {{
+    pub fn new(inside: &'a mut dyn World, kind: Sight) -> Self {{ BaseWorld {{ inside, kind }} }}
     /// Einheiten des Spielers `p`, die die Basis sieht
-    fn sicht(&self, p: i32, v: Vec<Id>) -> Vec<Id> {{
-        match self.art {{
-            Sicht::Alles => v,
-            Sicht::Basis(k, a) => if p != a.spieler {{ v }} else {{ v.into_iter().filter(|&u| a.basisVon(&*self.innen, u) == k).collect() }},
+    fn sight(&self, p: i32, v: Vec<Id>) -> Vec<Id> {{
+        if WITHOUT_SIGHT.with(|o| o.get()) {{ return v; }}
+        match self.kind {{
+            Sight::All => v,
+            Sight::Base(k, a) => if p != a.player {{ v }} else {{ v.into_iter().filter(|&u| a.base_from(&*self.inside, u) == k).collect() }},
         }}
     }}
 }}
 
-/// Wie zustand::fuerJedeBasis; dazu sieht jede Basis die Welt durch ihre BasisWelt
-pub fn fuerJedeBasisIn(welt: &mut dyn Welt, z: &mut Zustand, mut f: impl FnMut(&mut dyn Welt, &mut Zustand, usize)) {{
-    fuerJedeBasis(z, |z, k| {{
-        let mut bw = BasisWelt::neu(&mut *welt, Sicht::Alles);
+thread_local! {{ static WITHOUT_SIGHT: std::cell::Cell<bool> = const {{ std::cell::Cell::new(false) }}; }}
+pub fn reset_sight() {{ WITHOUT_SIGHT.with(|o| o.set(false)); }}
+
+/// `f` sieht alle Einheiten des Spielers, auch in einer BasisWelt: fuer das, was ueber die Basen hinweg gilt (Hindernisse
+/// beim Bauplatz, Mauern an den Zugaengen aller Basen, Spinnen je Basis verteilen)
+pub fn without_sight<R>(f: impl FnOnce() -> R) -> R {{
+    let before = WITHOUT_SIGHT.with(|o| o.replace(true));
+    let r = f();
+    WITHOUT_SIGHT.with(|o| o.set(before));
+    r
+}}
+
+/// Wie zustand::fuerJedeBasis; dazu sieht jede Basis die Welt durch ihre BasisWelt: mit nur einer Basis alles, sonst ihre
+/// Einheiten nach der Zuordnung (Momentaufnahme vor der Schleife)
+pub fn for_each_base_in(world: &mut dyn World, z: &mut State, mut f: impl FnMut(&mut dyn World, &mut State, usize)) {{
+    let mapping = if count_bases(z) > 1 {{ Some(super::second_base::Mapping::from(z).with_truck(&*world, z)) }} else {{ None }};
+    for_each_base(z, |z, k| {{
+        let kind = match mapping {{ Some(a) => Sight::Base(k, a), None => Sight::All }};
+        let mut bw = BaseWorld::new(&mut *world, kind);
         f(&mut bw, z, k);
     }});
 }}
 
-impl<'a> Welt for BasisWelt<'a> {{
+impl<'a> World for BaseWorld<'a> {{
 {chr(10).join(methoden)}
 }}
 ''')

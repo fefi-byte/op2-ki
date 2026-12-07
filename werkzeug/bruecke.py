@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Erzeugt die Bruecke zwischen Missions-DLL und op2ki.dll aus dem Trait `Welt` (kern/src/cpp/welt.rs):
+"""Erzeugt die Bruecke zwischen Missions-DLL und op2ki.dll aus dem Trait `World` (kern/src/cpp/world.rs):
 
-  dll/src/extern_welt.rs              Rust: `Welt` ueber die Rufschnittstelle der Mission
+  dll/src/extern_world.rs              Rust: `World` ueber die Rufschnittstelle der Mission
   missionen/gemeinsam/op2ki_bruecke.hpp   C++: die Rufschnittstelle auf die OP2-API (OP2MissionSDK/HFL)
 
 Jede Methode hat eine feste Rufnummer (CODES), damit aeltere Missions-DLLs mit einer neueren op2ki.dll laufen. Eine neue
 Methode im Trait braucht einen C++-Ausdruck in CPP und wird am Ende von CODES angehaengt; entfernte Methoden behalten ihre
-Nummer als Luecke. Aufruf aus dem Repo-Wurzelordner: python3 werkzeug/bruecke.py
+Nummer als Luecke. Die Namen in CODES/CPP sind die des Rust-Traits (seit v2.0.0 englisch, z. B. hoechsteEinheit ->
+highest_unit); die Nummern sind dieselben geblieben. Aufruf aus dem Repo-Wurzelordner: python3 werkzeug/bruecke.py
 """
 import re
 import sys
@@ -17,7 +18,7 @@ WURZEL = Path(__file__).resolve().parent.parent
 # Feste Rufnummern (Index = Nummer). Nur anhaengen, nie umsortieren.
 CODES = [
     'Tick', 'NoPlayers', 'LocalPlayer', 'GetRand', 'FreeMoraleLevel', 'GetCellType', 'CreateUnit', 'CreateBeacon',
-    'hoechsteEinheit', 'IsLive', 'GetType', 'OwnerID', 'IsVehicle', 'IsBuilding', 'IsBusy', 'isEMPed', 'Location',
+    'highest_unit', 'IsLive', 'GetType', 'OwnerID', 'IsVehicle', 'IsBuilding', 'IsBusy', 'IsEMPed', 'Location',
     'GetDamage', 'GetWeapon', 'GetCargo', 'GetConVecCargoTurret', 'GetCurAction', 'GetLastCommand', 'HasPower',
     'HasWorkers', 'HasScientists', 'GetLabCurrentTopic', 'GetLabScientistCount', 'GetFactoryCargo', 'GetFactoryCargoWeapon',
     'GetDockLocation', 'GetCargoAmount', 'GetCargoType', 'GetNumTruckLoadsSoFar', 'GetBarYield', 'GetOreType',
@@ -29,7 +30,7 @@ CODES = [
     'GetOreCost', 'GetRareOreCost', 'GetWorkersRequired', 'GetScientistsRequired', 'GetPowerRequired', 'GetWeaponRange',
     'GetProductionCapacity', 'GetReloadTime', 'GetPenetrationDamage', 'GetConcussionDamage', 'GetBuildTime',
     'GetTechCount', 'GetTechInfo', 'GetPlayerHasTech', 'IsEden', 'Ore', 'RareOre', 'FoodStored', 'Workers', 'Scientists',
-    'Kids', 'MoraleLevel', 'MoraleRoh', 'HasTechnology', 'SetOre', 'SetRareOre', 'CenterViewOn', 'IsAlliedTo',
+    'Kids', 'MoraleLevel', 'MoraleRaw', 'HasTechnology', 'SetOre', 'SetRareOre', 'CenterViewOn', 'IsAlliedTo',
     'GetMaxOre', 'GetMaxRareOre', 'GetNumAvailableWorkers', 'GetNumAvailableScientists', 'GetAmountPowerGenerated',
     'GetAmountPowerConsumed', 'GetAmountPowerAvailable', 'GetNumIdleBuildings', 'GetNumActiveBuildings',
     'GetNumUnpoweredStructures', 'GetNumWorkersRequired', 'GetNumScientistsRequired', 'GetNumScientistsAssignedToResearch',
@@ -37,19 +38,19 @@ CODES = [
     'GetTotalForumCapacity', 'GetSatelliteCount', 'RecalculateValues', 'CreateFightGroup', 'CreateBuildingGroup',
     'CreateMiningGroup', 'Destroy', 'TakeUnit', 'RemoveUnit', 'TakeAllUnits', 'TotalUnitCount', 'SetRect', 'DoGuardRect',
     'AddGuardedRect', 'SetTargCount', 'ClearTargCount', 'RecordBuilding', 'RecordTube', 'RecordWall',
-    'RecordVehReinforceGroup', 'Setup', 'kiRaw', 'logZeile', 'dateiLesen', 'dateiSchreiben', 'zeitEMP', 'zeitSchaum',
-    'MoralStabil', 'Schwierigkeit',
+    'RecordVehReinforceGroup', 'Setup', 'ai_raw', 'log_line', 'file_read', 'file_write', 'time_emp', 'time_foam',
+    'MoraleStable', 'Difficulty',
 ]
 
 # Methoden ohne Ruf: Text (Log, KI-Spur) und Dateien gehen ueber eigene Funktionszeiger
-TEXT = {'kiRaw', 'logZeile', 'dateiLesen', 'dateiSchreiben'}
+TEXT = {'ai_raw', 'log_line', 'file_read', 'file_write'}
 
 # C++-Rumpf je Methode im switch der Rufschnittstelle: a[i] = Argumente, U = UnitEx aus a[0], o/no = Ausgabefeld
 CPP = {
     # 141 (2026-11-22): stabile Moral aus dem Mehrspieler-Menue -- 2 = stabil, 1 = freie Moral
-    'MoralStabil': 'return TethysGame::UsesMorale() ? 0 : 1;',
+    'MoraleStable': 'return TethysGame::UsesMorale() ? 0 : 1;',
     # 142 (2026-11-22): Schwierigkeit des Spielers (0 leicht, 1 mittel, 2 schwer) fuer den Missionsmodus
-    'Schwierigkeit': 'return Player[a[0]].Difficulty() + 1;',
+    'Difficulty': 'return Player[a[0]].Difficulty() + 1;',
     'Tick': 'return TethysGame::Tick();',
     'NoPlayers': 'return TethysGame::NoPlayers();',
     'LocalPlayer': 'return TethysGame::LocalPlayer();',
@@ -57,14 +58,14 @@ CPP = {
     'GetCellType': 'return GameMap::GetCellType(LOCATION(a[0], a[1]));',
     'CreateUnit': '{ Unit u; TethysGame::CreateUnit(u, (map_id)a[0], LOCATION(a[1], a[2]), a[3], (map_id)a[4], a[5]); return u.unitID; }',
     'CreateBeacon': '{ return TethysGame::CreateBeacon((map_id)a[0], a[1], a[2], a[3], a[4], a[5]); }',
-    'hoechsteEinheit': 'return op2ki::hoechsteEinheit();',
+    'highest_unit': 'return op2ki::hoechsteEinheit();',
     'IsLive': 'return U.IsLive() ? 1 : 0;',
     'GetType': 'return U.GetType();',
     'OwnerID': 'return U.OwnerID();',
     'IsVehicle': 'return U.IsVehicle() ? 1 : 0;',
     'IsBuilding': 'return U.IsBuilding() ? 1 : 0;',
     'IsBusy': 'return U.IsBusy() ? 1 : 0;',
-    'isEMPed': 'return U.isEMPed() ? 1 : 0;',
+    'IsEMPed': 'return U.isEMPed() ? 1 : 0;',
     'Location': '{ const LOCATION l = U.Location(); o[0] = l.x; o[1] = l.y; return 2; }',
     'GetDamage': 'return U.GetDamage();',
     'GetWeapon': 'return U.GetWeapon();',
@@ -123,7 +124,7 @@ CPP = {
     'Scientists': 'return Player[a[0]].Scientists();',
     'Kids': 'return Player[a[0]].Kids();',
     'MoraleLevel': 'return (int)Player[a[0]].MoraleLevel();',
-    'MoraleRoh': '{ if (isInited && playerArray) { const int* r = reinterpret_cast<const int*>(reinterpret_cast<const char*>(playerArray) + a[0] * 3108); if (r[16] >= 0 && r[16] <= 100) return r[16]; } return -1; }',
+    'MoraleRaw': '{ if (isInited && playerArray) { const int* r = reinterpret_cast<const int*>(reinterpret_cast<const char*>(playerArray) + a[0] * 3108); if (r[16] >= 0 && r[16] <= 100) return r[16]; } return -1; }',
     'HasTechnology': 'return op2ki::techIndex(a[1]) >= 0 && Player[a[0]].HasTechnology(a[1]) ? 1 : 0;',
     'SetOre': 'Player[a[0]].SetOre(a[1]); return 0;',
     'SetRareOre': 'Player[a[0]].SetRareOre(a[1]); return 0;',
@@ -149,8 +150,8 @@ CPP = {
     'RecordWall': '{ ScGroup* g = gruppe(a[0]); if (g && art[a[0]] == 2) { LOCATION l(a[1], a[2]); ((BuildingGroup*)g)->RecordWall(l, (map_id)a[3]); } return 0; }',
     'RecordVehReinforceGroup': '{ ScGroup* g = gruppe(a[0]); ScGroup* z = gruppe(a[1]); if (g && z && art[a[0]] == 2) ((BuildingGroup*)g)->RecordVehReinforceGroup(*z, a[2]); return 0; }',
     'Setup': '{ ScGroup* g = gruppe(a[0]); if (g && art[a[0]] == 3) { LOCATION m(a[1], a[2]), s(a[3], a[4]); MAP_RECT r(LOCATION(a[5], a[6]), LOCATION(a[7], a[8])); ((MiningGroup*)g)->Setup(m, s, r); } return 0; }',
-    'zeitEMP': '{ const int v = U.GetTimeEMPed(); return v > 0 ? v : 0; }',
-    'zeitSchaum': '{ const int v = U.GetTimeStickyfoamed(); return v > 0 ? v : 0; }',
+    'time_emp': '{ const int v = U.GetTimeEMPed(); return v > 0 ? v : 0; }',
+    'time_foam': '{ const int v = U.GetTimeStickyfoamed(); return v > 0 ? v : 0; }',
     # aus der Entwicklungs-Bruecke nachgetragen (2026-11-22)
     'GetHitPoints': '{ UnitInfo i((map_id)a[0]); return i.GetHitPoints(a[1]); }',
     'GetArmor': '{ UnitInfo i((map_id)a[0]); return i.GetArmor(a[1]); }',
@@ -202,9 +203,9 @@ for n in ['GetHitPoints', 'GetArmor', 'GetOreCost', 'GetRareOreCost', 'GetWorker
 
 
 def methoden():
-    """(Name, self-Art, [(Param, Typ)], Rueckgabe) je Methode des Traits Welt, in Reihenfolge."""
-    text = (WURZEL / 'kern/src/cpp/welt.rs').read_text()
-    rumpf = text[text.index('pub trait Welt {'):]
+    """(Name, self-Art, [(Param, Typ)], Rueckgabe) je Methode des Traits World, in Reihenfolge."""
+    text = (WURZEL / 'kern/src/cpp/world.rs').read_text()
+    rumpf = text[text.index('pub trait World {'):]
     rumpf = rumpf[:rumpf.index('\n}\n')]
     aus = []
     for m in re.finditer(r'^\s*fn (\w+)\((&(?:mut )?self)((?:, [^)]*)?)\)(?: -> ([^;{]+?))?\s*[;{]', rumpf, re.M):
@@ -222,7 +223,7 @@ def code(name):
 
 
 def cpp(ms):
-    z = ['// ERZEUGT von werkzeug/bruecke.py aus dem Trait Welt (kern/src/cpp/welt.rs). Nicht von Hand aendern.',
+    z = ['// ERZEUGT von werkzeug/bruecke.py aus dem Trait World (kern/src/cpp/world.rs). Nicht von Hand aendern.',
          '// Rufschnittstelle der Missions-DLL fuer op2ki.dll: Code + int-Argumente -> OP2-API (OP2MissionSDK/HFL).',
          '#pragma once',
          'namespace rsapi {',
@@ -241,7 +242,7 @@ def cpp(ms):
     z += ['  }', '  return 0;', '}',
           'static void __cdecl text(int code, const char* s, int n) {',
           '  static char puf[16384]; if (n > 16383) n = 16383; std::memcpy(puf, s, n); puf[n] = 0;',
-          f'  if (code == {code("kiRaw")}) {{ op2::log::kiRaw(puf, n); }} else op2::log::linef("%s", puf);',
+          f'  if (code == {code("ai_raw")}) {{ op2::log::kiRaw(puf, n); }} else op2::log::linef("%s", puf);',
           '}',
           'static int __cdecl lesen(const char* name, int nn, char* out, int max) {',
           '  char nm[260]; if (nn > 259) nn = 259; std::memcpy(nm, name, nn); nm[nn] = 0; char pfad[600]; op2ki::wissenPfad(pfad, sizeof pfad, nm);',
@@ -267,35 +268,35 @@ UNITINFO = {'GetHitPoints', 'GetArmor', 'GetOreCost', 'GetRareOreCost', 'GetWork
 
 
 def rust(ms):
-    z = ['//! ERZEUGT von werkzeug/bruecke.py aus dem Trait Welt: `Welt` ueber die Rufschnittstelle der Missions-DLL.',
+    z = ['//! ERZEUGT von werkzeug/bruecke.py aus dem Trait World: `World` ueber die Rufschnittstelle der Missions-DLL.',
          '//! Nicht von Hand aendern.',
          '#![allow(non_snake_case)]',
-         'use op2ki::cpp::welt::{Gruppe, Id, Loc, Rect, TechInfo, Voraus, Welt};',
+         'use op2ki::cpp::world::{Ahead, Group, Id, Loc, Rect, TechInfo, World};',
          '',
          'pub type RufFn = unsafe extern "C" fn(code: i32, a: *const i32, na: i32, o: *mut i32, no: i32) -> i32;',
          'pub type TextFn = unsafe extern "C" fn(code: i32, s: *const u8, n: i32);',
          'pub type LesenFn = unsafe extern "C" fn(name: *const u8, nn: i32, out: *mut u8, max: i32) -> i32;',
          'pub type SchreibenFn = unsafe extern "C" fn(name: *const u8, nn: i32, s: *const u8, n: i32);',
          '#[repr(C)] #[derive(Clone, Copy)] pub struct Api { pub ruf: RufFn, pub text: TextFn, pub lesen: LesenFn, pub schreiben: SchreibenFn }',
-         'pub struct ExternWelt { pub api: Api, puf: std::cell::RefCell<Vec<i32>> }',
-         'impl ExternWelt {',
-         '    pub fn neu(api: Api) -> Self { ExternWelt { api, puf: std::cell::RefCell::new(vec![0; 4096]) } }',
+         'pub struct ExternWorld { pub api: Api, puf: std::cell::RefCell<Vec<i32>> }',
+         'impl ExternWorld {',
+         '    pub fn new(api: Api) -> Self { ExternWorld { api, puf: std::cell::RefCell::new(vec![0; 4096]) } }',
          '    fn r(&self, code: i32, a: &[i32]) -> i32 { let mut o = self.puf.borrow_mut(); unsafe { (self.api.ruf)(code, a.as_ptr(), a.len() as i32, o.as_mut_ptr(), o.len() as i32) } }',
          '    fn rv(&self, code: i32, a: &[i32]) -> Vec<i32> { let mut o = self.puf.borrow_mut(); let n = unsafe { (self.api.ruf)(code, a.as_ptr(), a.len() as i32, o.as_mut_ptr(), o.len() as i32) }; o[..n.max(0) as usize].to_vec() }',
          '    fn rl(&self, code: i32, a: &[i32]) -> Loc { let v = self.rv(code, a); if v.len() >= 2 { Loc::new(v[0], v[1]) } else { Loc::default() } }',
          '}',
-         'impl Welt for ExternWelt {']
+         'impl World for ExternWorld {']
     for name, selbst, params, rueck in ms:
         i = code(name)
         sig = f'    fn {name}({selbst}' + ''.join(f', {p}: {t}' for p, t in params) + ')' + (f' -> {rueck}' if rueck else '')
         args = ', '.join(flach(p, t) for p, t in params)
-        if name in ('kiRaw', 'logZeile'):
-            body = f'unsafe {{ (self.api.text)({i}, zeile.as_ptr(), zeile.len() as i32) }}'
-        elif name == 'dateiLesen':
+        if name in ('ai_raw', 'log_line'):
+            body = f'unsafe {{ (self.api.text)({i}, line.as_ptr(), line.len() as i32) }}'
+        elif name == 'file_read':
             body = ('let mut b = vec![0u8; 1 << 20]; let k = unsafe { (self.api.lesen)(name.as_ptr(), name.len() as i32, '
                     'b.as_mut_ptr(), b.len() as i32) }; if k < 0 { None } else { b.truncate(k as usize); '
                     'Some(String::from_utf8_lossy(&b).into_owned()) }')
-        elif name == 'dateiSchreiben':
+        elif name == 'file_write':
             body = 'unsafe { (self.api.schreiben)(name.as_ptr(), name.len() as i32, text.as_ptr(), text.len() as i32) }'
         elif rueck == 'Vec<Id>':
             body = f'self.rv({i}, &[{args}])'
@@ -306,17 +307,17 @@ def rust(ms):
         elif rueck == 'TechInfo':
             body = (f'let v = self.rv({i}, &[{args}]); if v.is_empty() || v[0] == 0 {{ return TechInfo::default(); }} '
                     'TechInfo { valid: true, id: v[1], category: v[2], eden_cost: v[3], plymouth_cost: v[4], lab: v[5], '
-                    'max_scientists: v[6], required: Voraus::aus(&v[8..(8 + v[7].max(0) as usize).min(v.len())]) }')
+                    'max_scientists: v[6], required: Ahead::off(&v[8..(8 + v[7].max(0) as usize).min(v.len())]) }')
         elif rueck == '':
             body = f'self.r({i}, &[{args}]);'
-        elif name == 'Schwierigkeit':
+        elif name == 'Difficulty':
             # Mission antwortet Difficulty() + 1; aeltere Missionen kennen 142 nicht und liefern 0 -> -1 (unbekannt)
             body = f'self.r({i}, &[{args}]) - 1'
         elif name in UNITINFO:
             # HFL UnitInfo(typ) hat fuer Typ 0 und unbekannte Typen keinen Zeiger -- im Original ein Absturz (cm03: GetWeapon
             # einer Spinne ist 0, GetWeaponRange(0) liess die Missions-DLL abstuerzen)
             body = f'if typ < 1 || typ >= 0x72 || p < 0 || p > 6 {{ 0 }} else {{ self.r({i}, &[{args}]) }}'
-        elif name in ('zeitEMP', 'zeitSchaum'):
+        elif name in ('time_emp', 'time_foam'):
             body = f'self.r({i}, &[{args}]).max(0)'
         else:
             body = f'self.r({i}, &[{args}])'
@@ -327,6 +328,6 @@ def rust(ms):
 
 if __name__ == '__main__':
     ms = methoden()
-    (WURZEL / 'dll/src/extern_welt.rs').write_text(rust(ms))
+    (WURZEL / 'dll/src/extern_world.rs').write_text(rust(ms))
     (WURZEL / 'missionen/gemeinsam/op2ki_bruecke.hpp').write_text(cpp(ms))
-    print(f'{len(ms)} Methoden: dll/src/extern_welt.rs, missionen/gemeinsam/op2ki_bruecke.hpp')
+    print(f'{len(ms)} Methoden: dll/src/extern_world.rs, missionen/gemeinsam/op2ki_bruecke.hpp')

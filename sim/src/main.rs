@@ -5,12 +5,12 @@
 //! --ende: Schluss 2500 Ticks, nachdem ein Spieler Kommandozentrale und Strukturfabrik verloren hat.
 #![allow(non_snake_case)]
 mod api_voll;
-mod partie2;
-mod typen;
-mod welt_sim;
+mod duel2;
+mod types;
+mod world_sim;
 use anyhow::{Context, Result};
 use op2_sim::Rules;
-use op2ki::cpp::welt::Welt;
+use op2ki::cpp::world::World;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -20,25 +20,25 @@ fn main() -> Result<()> {
     let rules = Rules::from_install(&files)?.with_techs(&files, "MULTITEK.TXT")?.with_art(&files).classic();
     let ticks: u32 = opt("--ticks").unwrap_or("100000".into()).parse()?;
     let seed: u64 = opt("--seed").unwrap_or("1".into()).parse()?;
-    let lies = |k: &str| opt(k).map(|f| std::fs::read_to_string(&f).unwrap_or(f.replace(';', "\n")));
+    let read = |k: &str| opt(k).map(|f| std::fs::read_to_string(&f).unwrap_or(f.replace(';', "\n")));
     let scn: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(opt("--szenario").context("--szenario fehlt")?)?)?;
-    let mut p = partie2::Partie2::szenario(&files, &rules, &scn, seed, [lies("--p1"), lies("--p2")])?;
-    if let Some(sp) = opt("--spur") { p.welt.spur = Some(std::fs::File::create(sp)?); }
-    let ende = args.iter().any(|a| a == "--ende");
-    let mut ende_bei: Option<u32> = None;
-    while p.welt.sim.tick() < ticks {
-        let t = p.welt.sim.tick();
-        if ende && t % 100 == 0 && t > 1000 {
-            if ende_bei.is_none() {
-                let w = &p.welt;
-                let basis = |q: i32| [api_voll::mapCommandCenter, api_voll::mapStructureFactory].iter()
+    let mut p = duel2::Duel2::scenario(&files, &rules, &scn, seed, [read("--p1"), read("--p2")])?;
+    if let Some(sp) = opt("--spur") { p.world.trace = Some(std::fs::File::create(sp)?); }
+    let end = args.iter().any(|a| a == "--ende");
+    let mut end_at: Option<u32> = None;
+    while p.world.sim.tick() < ticks {
+        let t = p.world.sim.tick();
+        if end && t % 100 == 0 && t > 1000 {
+            if end_at.is_none() {
+                let w = &p.world;
+                let base = |q: i32| [api_voll::mapCommandCenter, api_voll::mapStructureFactory].iter()
                     .any(|&ty| w.PlayerBuildingEnum(q, ty).iter().any(|&u| w.IsLive(u)));
-                if !basis(1) || !basis(2) { ende_bei = Some(t + 2500); }
+                if !base(1) || !base(2) { end_at = Some(t + 2500); }
             }
-            if ende_bei.is_some_and(|e| t >= e) { eprintln!("Partie entschieden, Ende bei Tick {t}"); break; }
+            if end_at.is_some_and(|e| t >= e) { eprintln!("Partie entschieden, Ende bei Tick {t}"); break; }
         }
         p.tick();
     }
-    eprintln!("{} Ticks", p.welt.sim.tick());
+    eprintln!("{} Ticks", p.world.sim.tick());
     Ok(())
 }

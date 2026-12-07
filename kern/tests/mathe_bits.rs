@@ -6,12 +6,12 @@
 
 fn fnv(h: &mut u64, bits: u64) { for i in 0..8 { *h ^= (bits >> (8 * i)) & 0xff; *h = h.wrapping_mul(0x100000001b3); } }
 
-fn pruefsumme(sys: bool) -> u64 {
+fn checksum(sys: bool) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     let mut z = 0x9e3779b97f4a7c15u64;
-    let mut zufall = || { z ^= z << 13; z ^= z >> 7; z ^= z << 17; (z >> 11) as f64 / (1u64 << 53) as f64 };
+    let mut random = || { z ^= z << 13; z ^= z >> 7; z ^= z << 17; (z >> 11) as f64 / (1u64 << 53) as f64 };
     for _ in 0..200_000 {
-        let (a, b) = ((zufall() - 0.5) * 24.0, (zufall() - 0.5) * 400.0);
+        let (a, b) = ((random() - 0.5) * 24.0, (random() - 0.5) * 400.0);
         if sys {
             // nur zum Vergleich: die Systembibliothek (darf je Plattform abweichen)
             // for comparison only: the system library (may differ per platform)
@@ -30,10 +30,10 @@ fn pruefsumme(sys: bool) -> u64 {
 }
 
 #[test]
-fn libm_bitgleich() {
-    let h = pruefsumme(false);
-    println!("pruefsumme libm {h:#018x}, System {:#018x}", pruefsumme(true));
-    assert_eq!(h, ERWARTET, "libm liefert andere Bits als auf der Referenzplattform");
+fn libm_bit_identical() {
+    let h = checksum(false);
+    println!("pruefsumme libm {h:#018x}, System {:#018x}", checksum(true));
+    assert_eq!(h, EXPECTED, "libm liefert andere Bits als auf der Referenzplattform");
 }
 
-const ERWARTET: u64 = 0x6196990313cfff95;
+const EXPECTED: u64 = 0x6196990313cfff95;

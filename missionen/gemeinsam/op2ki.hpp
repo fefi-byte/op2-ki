@@ -117,7 +117,7 @@ inline bool start(int spieler, LOCATION ursprung, int breite, int hoehe, int x, 
 inline void schritt(int spieler) { if (h) schrittFn(h, spieler); }
 
 // Befehl an die KI waehrend des Spiels, "name=wert" je Zeile oder durch ";" getrennt (siehe EINBINDEN.md): Drehbuch-Phase,
-// Angriff, Verteidigung, Rolle, Stellschrauben. Phase, Verteidigung und Einstellungen kommen in den Spielstand.
+// Angriff, Verteidigung, neue Basis (basis=x,y[,zweck][,bakeX,bakeY]), Rolle, Stellschrauben. Phase, Verteidigung und Einstellungen kommen in den Spielstand.
 inline void befehl(int spieler, const char* text) {
   if (!text) return;
   if (h && befehlFn) befehlFn(h, spieler, text, (int)std::strlen(text));
@@ -136,7 +136,9 @@ inline void befehl(int spieler, const char* text) {
 
 // Rueckmeldung der KI: 1 zuletzt fertige Phase, 2 laufende Phase, 3 Angriff (0 keiner, 1 Truppe wird gebaut, 2 unterwegs,
 // 3 zuletzt gewonnen, 4 zuletzt abgebrochen), 4 beendete befohlene Angriffe, 5 Tick des letzten Angriffs auf die Basis,
-// 6 Satelliten, 7 Gebaeude, 8 Kampffahrzeuge, 9 Kampfwert der Armee, 10 selbststaendige zweite Basen; 100 + id: Phase id fertig
+// 6 Satelliten, 7 Gebaeude, 8 Kampffahrzeuge, 9 Kampfwert der Armee, 10 befohlene Basen, die stehen, 11 stehende Basen mit
+// der Startbasis, 12 Zahl der Befehle basis=/aussenposten=; 100 + id: Phase id fertig; 200 + N: befohlene Basis N (0 kein
+// solcher Befehl, 1 unterwegs, 2 steht, 3 verloren, 4 verworfen). Alle Befehle und Codes: EINBINDEN.md / INTEGRATION.md
 inline int status(int spieler, int code) { return (h && statusFn) ? statusFn(h, spieler, code) : 0; }
 
 // Nach dem Laden eines Spielstands (InitProc lief nicht): die KI aus der Spiellage neu starten und die gemerkten Befehle

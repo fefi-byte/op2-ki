@@ -9,6 +9,22 @@ This repository holds what is needed to play and watch: the AI, its interface to
 [`sim/`](sim/), which runs the AI against itself on op2-sim (the native engine rebuild of op2-rs) without the game.
 The training and measuring tools are not part of it. Code comments and in-game messages are in German.
 
+## What's new in v2.0.0
+
+- **More bases:** a founding planner decides when and where to found further bases (ore field, room for the colony,
+  refuge, front outpost) by benefit against cost and risk. Missions order bases with `basis=x,y[,purpose][,beacon]`
+  and follow them with new status codes (10, 11, 12, 200+N); the old `aussenposten=` still works (size ignored).
+  Distant bases are built by convoy, rare ore is supplied for ordered bases, lost bases are rebuilt.
+- **Large maps and world maps:** maps up to 1024 × 512; on world maps (512 wide and more) the AI computes distances,
+  terrain and attack routes across the seam.
+- **No more frame drops:** big computations are spread over ticks; with six AIs on a 512-wide map no call takes longer
+  than 16 ms after the start.
+- Combat and troop networks are built in; research costs and lab types are read from the game instead of a table.
+- The Rust code uses English identifiers now (`cpp::world::World`, `cpp::step`, ...). The mission interface, the DLL
+  exports and the bridge call numbers are unchanged: missions built for 1.x run with the new `op2ki.dll`.
+- New: [INTEGRATION.md](INTEGRATION.md), the complete interface description in English (German:
+  [EINBINDEN.md](EINBINDEN.md)).
+
 ## Playing
 
 Ready-built files are in [`fertig/`](fertig/) ("ready"). Copy them into the `OPU` folder of an Outpost 2
@@ -54,22 +70,22 @@ now its only source; the missions contain no AI of their own.
 
 | Area | Where | In short |
 |---|---|---|
-| Flow | `kern/src/cpp/ablauf` | start, step per tick, parameters, decision log |
-| Planning | `kern/src/cpp/planung` | situation picture, urgencies, what to build next |
-| Building | `kern/src/cpp/bau`, `vorplan.rs` | building sites, layout plan, tubes, workers |
-| Ore | `kern/src/cpp/erz` | beacons, mines, truck routes, rare ore, vehicle choice |
-| Research | `kern/src/cpp/forschung` | fixed opening (nursery, university, path to the Lynx), then tech tree forecast (benefit per cost, military share times ten, armor against the enemy's weapons, speed, prerequisites of buildable units, keeping a line), labs, training |
-| Military | `kern/src/cpp/kampf`, `paarung.rs` | early defense (earliest attack from Lynx research, build time and path to the nearest enemy base), army target, guard area around all base buildings, weapon choice by matchups, raids, base attack |
-| Combat | `gefecht.rs`, `gefecht_netz.rs` | close combat by a learned network (`gefecht_netz.txt`) |
-| Two routes | `parallel.rs`, `gelaende.rs` | attacks over two separate paths when the terrain has them |
-| Second base | `zweitbasis.rs` | an outpost with command center and smelter at a far beacon field, once the main base stands, ore is spare and workers are free; in mission mode an independent base with its own factories, colony and guard |
-| Terrain | `erweiterung.rs`, `kampf/marsch.rs` | guard behind the pass and towers at narrow passes; the attack force gathers on the march |
-| Mission mode | `modus.rs`, `bezirke.rs` | difficulty, roles, outposts on command; districts, tubes first, spaceport fortress |
-| Mission commands | `befehl.rs` | script phases (build/research/vehicle lists), attack and defence orders, settings during the game; status reports back to the mission |
-| Walls | `mauer.rs` | remembers recorded walls so no building is planned on them; build order: first connect buildings with staff, then guard towers (tube to the command center), walls last |
+| Flow | `kern/src/cpp/flow` | start, step per tick, parameters, decision log |
+| Planning | `kern/src/cpp/planning` | situation picture, urgencies, what to build next |
+| Building | `kern/src/cpp/build`, `preplan.rs` | building sites, layout plan, tubes, workers |
+| Ore | `kern/src/cpp/ore` | beacons, mines, truck routes, rare ore, vehicle choice |
+| Research | `kern/src/cpp/research` | fixed opening (nursery, university, path to the Lynx), then tech tree forecast (benefit per cost, military share times ten, armor against the enemy's weapons, speed, prerequisites of buildable units, keeping a line), labs, training |
+| Military | `kern/src/cpp/combat`, `pairing.rs` | early defense (earliest attack from Lynx research, build time and path to the nearest enemy base), army target, guard area around all base buildings, weapon choice by matchups, raids, base attack |
+| Combat | `battle.rs`, `battle_net.rs` | close combat by a learned network (`gefecht_netz.txt`) |
+| Two routes | `parallel.rs`, `terrain.rs` | attacks over two separate paths when the terrain has them |
+| More bases | `second_base.rs`, `founding.rs`, `purposes.rs` | up to seven further bases: the founding planner weighs benefit against cost and risk (ore field, room for the colony, refuge, front outpost); each base is supplied from home or runs itself with its own factories, colony and guard; in mission mode also on command (`basis=`) |
+| Terrain | `expansion.rs`, `combat/march.rs` | guard behind the pass and towers at narrow passes; the attack force gathers on the march |
+| Mission mode | `mode.rs`, `roles.rs`, `districts.rs` | difficulty, roles, bases on command; districts, tubes first, spaceport fortress |
+| Mission commands | `order.rs` | script phases (build/research/vehicle lists), attack and defence orders, settings during the game; status reports back to the mission |
+| Walls | `wall.rs` | remembers recorded walls so no building is planned on them; build order: first connect buildings with staff, then guard towers (tube to the command center), walls last |
 
-The AI sees the game only through the `Welt` ("world") trait in `kern/src/cpp/welt.rs`. In the DLL,
-`dll/src/extern_welt.rs` maps it onto a call interface the mission passes in, and
+The AI sees the game only through the `World` trait in `kern/src/cpp/world.rs`. In the DLL,
+`dll/src/extern_world.rs` maps it onto a call interface the mission passes in, and
 `missionen/gemeinsam/op2ki_bruecke.hpp` answers those calls with the OP2 API. Both files are generated from the trait
 by `werkzeug/bruecke.py`; a mission itself is only map data plus a call to `op2ki::start` and `op2ki::schritt`
 (`missionen/gemeinsam/op2ki.hpp`).
@@ -77,18 +93,19 @@ by `werkzeug/bruecke.py`; a mission itself is only map data plus a call to `op2k
 ## Mission mode and your own missions
 
 With `missionsModus=1` the AI plays a mission instead of a multiplayer game: difficulty from the game, roles
-(aggressive, defensive, colony), an outpost or an independent second base on command, districts and walls from the
+(aggressive, defensive, colony, plunderer), new bases on command (`basis=x,y[,purpose]`), districts and walls from the
 terrain, an army that patrols in front of the base, spiders, upgrades to Panther and Tiger, MHD and solar power.
 During the game the mission can give orders (`op2ki::befehl`): script phases where the AI builds and researches only
 what it is told (basic supply keeps the colony alive), attacks with a chosen target, kind and units, defence orders;
 `op2ki::status` reports back, and the orders survive save/load.
 To use the AI in your own mission (or from a mission editor) you only need three headers and `op2ki.dll`; see
-[EINBINDEN.md](EINBINDEN.md) (German, with an English summary).
+[INTEGRATION.md](INTEGRATION.md) (English) or
+[EINBINDEN.md](EINBINDEN.md) (German).
 
 ## Simulator
 
 [`sim/`](sim/) plays op2-ki against op2-ki on op2-sim in seconds and writes the same decision log as the game. It is
-also the reference implementation of the `Welt` trait for another engine. Setup and options in
+also the reference implementation of the `World` trait for another engine. Setup and options in
 [sim/README.md](sim/README.md).
 
 ## Building

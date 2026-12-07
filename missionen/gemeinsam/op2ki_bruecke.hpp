@@ -1,4 +1,4 @@
-// ERZEUGT von werkzeug/bruecke.py aus dem Trait Welt (kern/src/cpp/welt.rs). Nicht von Hand aendern.
+// ERZEUGT von werkzeug/bruecke.py aus dem Trait World (kern/src/cpp/world.rs). Nicht von Hand aendern.
 // Rufschnittstelle der Missions-DLL fuer op2ki.dll: Code + int-Argumente -> OP2-API (OP2MissionSDK/HFL).
 #pragma once
 namespace rsapi {
@@ -16,14 +16,14 @@ static int __cdecl ruf(int code, const int* a, int na, int* o, int no) {
     case 5: return GameMap::GetCellType(LOCATION(a[0], a[1]));   // GetCellType
     case 6: { Unit u; TethysGame::CreateUnit(u, (map_id)a[0], LOCATION(a[1], a[2]), a[3], (map_id)a[4], a[5]); return u.unitID; }   // CreateUnit
     case 7: { return TethysGame::CreateBeacon((map_id)a[0], a[1], a[2], a[3], a[4], a[5]); }   // CreateBeacon
-    case 8: return op2ki::hoechsteEinheit();   // hoechsteEinheit
+    case 8: return op2ki::hoechsteEinheit();   // highest_unit
     case 9: return U.IsLive() ? 1 : 0;   // IsLive
     case 10: return U.GetType();   // GetType
     case 11: return U.OwnerID();   // OwnerID
     case 12: return U.IsVehicle() ? 1 : 0;   // IsVehicle
     case 13: return U.IsBuilding() ? 1 : 0;   // IsBuilding
     case 14: return U.IsBusy() ? 1 : 0;   // IsBusy
-    case 15: return U.isEMPed() ? 1 : 0;   // isEMPed
+    case 15: return U.isEMPed() ? 1 : 0;   // IsEMPed
     case 16: { const LOCATION l = U.Location(); o[0] = l.x; o[1] = l.y; return 2; }   // Location
     case 17: return U.GetDamage();   // GetDamage
     case 18: return U.GetWeapon();   // GetWeapon
@@ -99,7 +99,7 @@ static int __cdecl ruf(int code, const int* a, int na, int* o, int no) {
     case 88: return Player[a[0]].Scientists();   // Scientists
     case 89: return Player[a[0]].Kids();   // Kids
     case 90: return (int)Player[a[0]].MoraleLevel();   // MoraleLevel
-    case 91: { if (isInited && playerArray) { const int* r = reinterpret_cast<const int*>(reinterpret_cast<const char*>(playerArray) + a[0] * 3108); if (r[16] >= 0 && r[16] <= 100) return r[16]; } return -1; }   // MoraleRoh
+    case 91: { if (isInited && playerArray) { const int* r = reinterpret_cast<const int*>(reinterpret_cast<const char*>(playerArray) + a[0] * 3108); if (r[16] >= 0 && r[16] <= 100) return r[16]; } return -1; }   // MoraleRaw
     case 92: return op2ki::techIndex(a[1]) >= 0 && Player[a[0]].HasTechnology(a[1]) ? 1 : 0;   // HasTechnology
     case 93: Player[a[0]].SetOre(a[1]); return 0;   // SetOre
     case 94: Player[a[0]].SetRareOre(a[1]); return 0;   // SetRareOre
@@ -143,10 +143,10 @@ static int __cdecl ruf(int code, const int* a, int na, int* o, int no) {
     case 132: { ScGroup* g = gruppe(a[0]); if (g && art[a[0]] == 2) { LOCATION l(a[1], a[2]); ((BuildingGroup*)g)->RecordWall(l, (map_id)a[3]); } return 0; }   // RecordWall
     case 133: { ScGroup* g = gruppe(a[0]); ScGroup* z = gruppe(a[1]); if (g && z && art[a[0]] == 2) ((BuildingGroup*)g)->RecordVehReinforceGroup(*z, a[2]); return 0; }   // RecordVehReinforceGroup
     case 134: { ScGroup* g = gruppe(a[0]); if (g && art[a[0]] == 3) { LOCATION m(a[1], a[2]), s(a[3], a[4]); MAP_RECT r(LOCATION(a[5], a[6]), LOCATION(a[7], a[8])); ((MiningGroup*)g)->Setup(m, s, r); } return 0; }   // Setup
-    case 139: { const int v = U.GetTimeEMPed(); return v > 0 ? v : 0; }   // zeitEMP
-    case 140: { const int v = U.GetTimeStickyfoamed(); return v > 0 ? v : 0; }   // zeitSchaum
-    case 141: return TethysGame::UsesMorale() ? 0 : 1;   // MoralStabil
-    case 142: return Player[a[0]].Difficulty() + 1;   // Schwierigkeit
+    case 139: { const int v = U.GetTimeEMPed(); return v > 0 ? v : 0; }   // time_emp
+    case 140: { const int v = U.GetTimeStickyfoamed(); return v > 0 ? v : 0; }   // time_foam
+    case 141: return TethysGame::UsesMorale() ? 0 : 1;   // MoraleStable
+    case 142: return Player[a[0]].Difficulty() + 1;   // Difficulty
   }
   return 0;
 }

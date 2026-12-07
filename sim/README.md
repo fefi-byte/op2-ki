@@ -6,17 +6,19 @@ Runs op2-ki against op2-ki on **op2-sim**, the native Outpost 2 engine rebuild o
 [op2-rs](https://gitlab.com/bufke/op2-rs). There is no game, no Wine and no graphics. A whole multiplayer game of
 100,000 ticks takes about 10 s, and the AI behaves the same as in the original game as far as op2-sim does.
 
-This is also the reference for plugging op2-ki into another engine: `src/welt_sim.rs` implements the `Welt` trait
-(`kern/src/cpp/welt.rs`, one method per OP2 API call, engine coordinates) on top of op2-sim, and `src/partie2.rs`
+This is also the reference for plugging op2-ki into another engine: `src/world_sim.rs` implements the `World` trait
+(`kern/src/cpp/world.rs`, one method per OP2 API call, engine coordinates) on top of op2-sim, and `src/duel2.rs`
 starts a game and calls the AI each tick:
 
 ```rust
-op2ki::cpp::globale::zuruecksetzen();                         // once per game
-op2ki::cpp::start(&mut welt, &mut zustand, player, origin, width, height, base_x, base_y, true, 3, 3, 500);
-loop { op2ki::cpp::schritt(&mut welt, &mut zustand, player); /* advance the engine one tick */ }
+op2ki::cpp::globals::reset();                                 // once per game
+let mut state = op2ki::cpp::state::State::null();
+op2ki::cpp::start(&mut world, &mut state, player, origin, width, height, base_x, base_y, true, 3, 3, 500);
+loop { op2ki::cpp::step(&mut world, &mut state); /* advance the engine one tick */ }
 ```
 
-Tuning goes in as text, `name=value` per line, per player (`cpp::globale::parameterText`).
+Tuning goes in as text, `name=value` per line, per player (`cpp::globals::PARAMETER_TEXT`). Since v2.0.0 the Rust identifiers are English; the
+parameter names and the command words stay German (see [INTEGRATION.md](../INTEGRATION.md)).
 
 ## Setup
 
@@ -49,7 +51,7 @@ target/release/op2ki-sim --game-dir "<Outpost 2 folder>" --szenario daten/szenar
 
 op2-ki gegen op2-ki auf **op2-sim**, dem nativen Nachbau der Outpost-2-Engine aus
 [op2-rs](https://gitlab.com/bufke/op2-rs) -- ohne Spiel, ohne Wine. Eine Mehrspieler-Partie mit 100.000 Ticks dauert
-etwa 10 s. `src/welt_sim.rs` setzt das `Welt`-Trait auf op2-sim um und ist damit das Beispiel, wie man op2-ki an eine
+etwa 10 s. `src/world_sim.rs` setzt das `World`-Trait auf op2-sim um und ist damit das Beispiel, wie man op2-ki an eine
 andere Engine haengt.
 
 Einrichten: op2-rs neben dieses Repo klonen, auf Commit `d0f5980` stellen, `op2-sim.patch` anwenden (lokale
