@@ -36,6 +36,7 @@ pub unsafe extern "C" fn ki2_start(h: *mut Ai2, player: i32, ux: i32, uy: i32, w
     equipment: i32, target: i32, start_stage: i32, target_value: i32) {
     let Some(k) = h.as_mut() else { return };
     let mut z = State::null();
+    k.world.new_entry();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         cpp::start(&mut k.world, &mut z, player, cpp::world::Loc::new(ux, uy), width, height, x, y, equipment != 0, target, start_stage, target_value);
     }));
@@ -53,6 +54,7 @@ pub unsafe extern "C" fn ki2_schritt(h: *mut Ai2, player: i32) {
     let Ai2 { world, z } = k;
     let Some((_, zs)) = z.iter_mut().find(|(p, _)| *p == player) else { return };
     cpp::globals::g_strength_player.with(|g| g.set(player));
+    world.new_entry();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cpp::step(world, zs)));
     if let Err(e) = r {
         let m = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
@@ -72,6 +74,7 @@ pub unsafe extern "C" fn ki2_befehl(h: *mut Ai2, player: i32, text: *const u8, n
     let Ai2 { world, z } = k;
     let Some((_, zs)) = z.iter_mut().find(|(p, _)| *p == player) else { return };
     cpp::globals::g_strength_player.with(|g| g.set(player));
+    world.new_entry();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cpp::order::order(world, zs, &t)));
     if r.is_err() { op2ki::cpp::world::World::log_line(world, &format!("Rust-KI 2: Absturz in befehl (Spieler {player})")); }
 }
@@ -85,5 +88,22 @@ pub unsafe extern "C" fn ki2_status(h: *mut Ai2, player: i32, code: i32) -> i32 
     let Ai2 { world, z } = k;
     let Some((_, zs)) = z.iter_mut().find(|(p, _)| *p == player) else { return 0 };
     cpp::globals::g_strength_player.with(|g| g.set(player));
+    world.new_entry();
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cpp::order::status(world, zs, code))).unwrap_or(0)
+}
+
+/// Partie-Ende: gibt die Instanz aus `ki2_neu` frei und setzt den Partie-Zustand des Threads zurueck. Danach ruft
+/// op2ki.dll nichts mehr in der Mission auf. Die Mission ruft das beim Entladen (DLL_PROCESS_DETACH nach FreeLibrary)
+/// und darf op2ki.dll danach per FreeLibrary entladen -- so bleibt die DLL nach dem Missionsende nicht bis zum
+/// Spielende gesperrt. op2ki.dll startet keine Threads; beim Entladen laufen nur Destruktoren der Thread-Locals.
+/// End of game: frees the instance from `ki2_neu` and resets the thread's game state. Afterwards op2ki.dll calls nothing
+/// in the mission any more; the mission may then unload op2ki.dll with FreeLibrary (see op2ki::ende in op2ki.hpp).
+/// # Safety
+/// `h` stammt aus `ki2_neu` und wird danach nicht mehr benutzt (null wird ignoriert).
+#[no_mangle]
+pub unsafe extern "C" fn ki2_ende(h: *mut Ai2) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !h.is_null() { drop(Box::from_raw(h)); }
+        cpp::globals::reset();
+    }));
 }

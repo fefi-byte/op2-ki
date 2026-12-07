@@ -9,6 +9,22 @@ This repository holds what is needed to play and watch: the AI, its interface to
 [`sim/`](sim/), which runs the AI against itself on op2-sim (the native engine rebuild of op2-rs) without the game.
 The training and measuring tools are not part of it. Code comments and in-game messages are in German.
 
+## What's new in v2.1.0
+
+- **Clean end of game:** new DLL export `ki2_ende` and header call `op2ki::ende()`. When the mission DLL is unloaded
+  the AI is released and `op2ki.dll` is unloaded too, so it is no longer locked until the game exits. An older
+  `op2ki.dll` without the export simply stays loaded.
+- **Crash filter fixed** (`op2_crash.hpp`): the mission keeps the previous process-wide crash filter (OPU/Parfait),
+  hands crashes on after logging them and restores it when it is unloaded; before, a crash while quitting could jump
+  into the unloaded mission DLL and leave Outpost2.exe hanging.
+- The missions in [`fertig/`](fertig/) are rebuilt with both changes. Missions built for 1.x/2.0 run with the new
+  `op2ki.dll`. Details: [INTEGRATION.md](INTEGRATION.md#end-of-game-and-unloading-void-op2kiende-end).
+
+- **Fewer bridge calls** (ideas from bufke, PRs #6 and #7): `Tick()` and `IsEden(p)` are read once per AI call, and
+  the base layout plan reads the tiles of its window once per plan (about 70 % fewer calls over a game). Same decisions
+  as v2.0.0; the gain is in op2-rs's x86 interpreter, where every call is expensive.
+- **Builds from a fresh clone again:** `kern/src/cpp/build/` was caught by `.gitignore` in v2.0.0 and is now included.
+
 ## What's new in v2.0.0
 
 - **More bases:** a founding planner decides when and where to found further bases (ore field, room for the colony,

@@ -2,7 +2,7 @@
 
 *Deutsche Fassung: [EINBINDEN.md](EINBINDEN.md)*
 
-As of op2-ki **v2.0.0**. This page describes everything a mission (or a mission editor) needs to use the AI: loading
+As of op2-ki **v2.1.0**. This page describes everything a mission (or a mission editor) needs to use the AI: loading
 and starting it, tuning parameters, mission mode, all commands during the game, all status reports, save/load and large
 maps.
 
@@ -61,6 +61,9 @@ op2ki::start(1, MkXY(1, 1), width, height, x, y, true, 3, 3, 500);
 
 // AIProc, every tick:
 op2ki::schritt(1);
+
+// DllMain, DLL_PROCESS_DETACH: when the mission is unloaded, release the AI and unload op2ki.dll
+if (!reserved) op2ki::ende();
 ```
 
 ### `bool op2ki::laden()` ("load")
@@ -100,6 +103,41 @@ combat control more often, big planning less often); the mission does not have t
 below one frame (16 ms) as a rule, also on large maps and with six AIs, see
 [section 3](#3-coordinates-map-size-world-maps).
 
+### End of game and unloading: `void op2ki::ende()` ("end")
+
+Since v2.1.0. When the game unloads the mission DLL at the end of the mission (`FreeLibrary`), `ende()` releases the
+AI (DLL export `ki2_ende`) and unloads `op2ki.dll`. Without this call `op2ki.dll` stays loaded until the game exits
+and is locked on Windows (an editor cannot replace it then). Call it from `DllMain` on `DLL_PROCESS_DETACH`, but only
+when the DLL is being unloaded (`lpReserved == nullptr`); at process exit (`lpReserved != nullptr`) do nothing:
+
+```cpp
+#include "op2_crash.hpp"
+
+extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void* reserved) {
+    if (reason == 1 /* DLL_PROCESS_ATTACH */) {
+        op2::crash::installHandler();
+        op2::log::setTickSource([] { return TethysGame::Tick(); });
+    } else if (reason == 0 /* DLL_PROCESS_DETACH */) {
+        if (!reserved) op2ki::ende();        // mission unloaded, not process exit
+        op2::crash::uninstallHandler();      // restore the previous crash filter (OPU/Parfait)
+    }
+    return 1;
+}
+```
+
+- `ende()` looks up `ki2_ende` with `GetProcAddress`. An older `op2ki.dll` without that export stays loaded (without
+  releasing the instance `FreeLibrary` would not be safe); the mission log then says `op2-ki: op2ki.dll ohne ki2_ende
+  -- bleibt geladen` (stays loaded), otherwise `op2-ki: beendet, op2ki.dll entladen` (finished, unloaded).
+- After `ki2_ende`, `op2ki.dll` calls nothing in the mission any more. It starts no threads and keeps no files open;
+  unloading only frees memory and the game state. A later `start`/`laden` loads the DLL again.
+- **Crash filter (`op2_crash.hpp`):** since v2.1.0 `installHandler()` remembers the previous process-wide
+  `UnhandledExceptionFilter` (OPU/Parfait). The mission's filter writes a crash to the mission log and then hands it on
+  (`EXCEPTION_CONTINUE_SEARCH`) instead of swallowing it. `uninstallHandler()` restores the previous filter in
+  `DLL_PROCESS_DETACH`. Before, the process-wide filter pointed into the unloaded mission DLL after the mission ended,
+  and a crash while quitting jumped into nowhere (Outpost2.exe could hang). Missions with their own `DllMain` should
+  adopt both; the header stays KERNEL32-only.
+- The bundled missions (duel, watch) do exactly this and are rebuilt with the new headers.
+
 ### Further calls
 
 | Call | Purpose | Section |
@@ -107,6 +145,7 @@ below one frame (16 ms) as a rule, also on large maps and with six AIs, see
 | `op2ki::befehl(spieler, text)` ("command") | command during the game | [6](#6-commands-during-the-game) |
 | `int op2ki::status(spieler, code)` | status report from the AI | [7](#7-status-reports) |
 | `op2ki::speicher(&save.op2ki)`, `op2ki::fortsetzen()` ("storage", "resume") | saving and loading | [8](#8-saving-and-loading) |
+| `op2ki::ende()` ("end") | on mission unload: release the AI, unload `op2ki.dll` | [2](#end-of-game-and-unloading-void-op2kiende-end) |
 
 ## 3. Coordinates, map size, world maps
 
@@ -442,10 +481,13 @@ The bundled duel and watch missions do not use `Speicher`; loading saved games i
   about the calls changed in v2.0.0 (only the names in the comments of the generated header are now the English names of
   the trait).
 - **Exports of `op2ki.dll`** (cdecl): `ki_abi`, `ki2_neu`, `ki2_parameter`, `ki2_start`, `ki2_schritt`, `ki2_befehl`,
-  `ki2_status`. The names stay German so older mission DLLs find them. `ki2_befehl`/`ki2_status` exist since op2-ki 1.1;
+  `ki2_status`, `ki2_ende`. The names stay German so older mission DLLs find them. `ki2_befehl`/`ki2_status` exist since op2-ki 1.1;
   `op2ki.hpp` checks for them when loading and works without them (commands then have no effect, `status` returns 0).
+  `ki2_ende(h)` (since v2.1.0) frees the instance from `ki2_neu` and resets the game state; `op2ki::ende()` copes
+  without it. Mission DLLs without `ende()` run with the new `op2ki.dll` as before.
 - The **header API** (`op2ki::laden`, `parameterText`, `start`, `schritt`, `befehl`, `status`, `Speicher`, `speicher`,
-  `fortsetzen`) is unchanged since v1.1.
+  `fortsetzen`) is unchanged since v1.1; v2.1.0 adds `ende` (and `op2::crash::uninstallHandler` in
+  `op2_crash.hpp`).
 - Since v2.0.0 the Rust identifiers of the core are English (e.g. `cpp::world::World`, `cpp::step`, `cpp::globals`).
   If you attach the AI directly from Rust to another engine, see [sim/README.md](sim/README.md); for mission DLLs
   nothing changes.
@@ -457,7 +499,8 @@ The bundled duel and watch missions do not use `Speicher`; loading saved games i
   `Befehl: neue Basis 1 bei 10,20 (Zweck erz, Bake 26,6)`), errors with `art` `fehler` (e.g. `Befehl: 'rolle=x' ist
   keine Zahl` – not a number, `Befehl: unbekannte Stellschraube 'foo'` – unknown parameter).
 - The mission log (`op2::log`) shows the DLL being loaded (`Rust-KI 2: op2ki.dll aus …`, `geladen, ABI 1`) and crashes
-  inside the AI (`Rust-KI 2: Absturz in schritt …`); the AI catches such errors and the game goes on.
+  inside the AI (`Rust-KI 2: Absturz in schritt …`); the AI catches such errors and the game goes on. When the mission
+  is unloaded it shows `op2-ki: beendet, op2ki.dll entladen`.
 - For experiments: `OPU\logs\KI-Parameter-P<n>.txt` with `name=value` lines changes parameters without rebuilding.
 
 ## 11. Appendix: all tuning parameters

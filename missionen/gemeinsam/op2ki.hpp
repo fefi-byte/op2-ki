@@ -65,6 +65,7 @@ typedef void (__cdecl *BefehlFn)(void*, int, const char*, int);
 typedef int (__cdecl *StatusFn)(void*, int, int);
 static NeuFn neu; static ParamFn param; static StartFn startFn; static SchrittFn schrittFn; static void* h = nullptr; static int versucht = 0;
 static BefehlFn befehlFn = nullptr; static StatusFn statusFn = nullptr;   // ab op2-ki 1.1; aeltere op2ki.dll: ohne Befehle
+static HMODULE modul = nullptr;   // geladene op2ki.dll (fuer ende())
 
 // Spielstand: was die KI nach dem Laden wieder braucht -- op2ki.dll faengt nach dem Laden leer an und baut ihr Bild aus
 // der Spiellage neu auf; Stellschrauben, laufende Phase, Verteidigung und weitere Befehle werden wieder geschickt.
@@ -87,6 +88,7 @@ inline bool laden() {
   if (!m) m = LoadLibraryA("op2ki.dll");
   if (!m) m = LoadLibraryA("OPU\\op2ki.dll");
   if (!m) { op2::log::linef("Rust-KI 2: op2ki.dll nicht geladen (Fehler %lu, gesucht: %s)", GetLastError(), pfad); return false; }
+  modul = m;
   op2::log::linef("Rust-KI 2: op2ki.dll aus %s", pfad[0] ? pfad : "Suchpfad");
   AbiFn abi = (AbiFn)GetProcAddress(m, "ki_abi");
   neu = (NeuFn)GetProcAddress(m, "ki2_neu"); param = (ParamFn)GetProcAddress(m, "ki2_parameter");
@@ -161,6 +163,25 @@ inline void fortsetzen() {
     }
     op2::log::linef("op2-ki: Spieler %d nach dem Laden fortgesetzt", p);
   }
+}
+
+
+// Beim Entladen der Mission (DllMain: DLL_PROCESS_DETACH mit lpReserved == nullptr, also FreeLibrary durch das Spiel am
+// Missionsende): die KI freigeben (ki2_ende, ab op2-ki 2.1) und op2ki.dll entladen -- sonst bleibt sie bis zum
+// Spielende geladen und gesperrt. Eine aeltere op2ki.dll ohne ki2_ende bleibt geladen (ohne Freigabe der Instanz waere
+// FreeLibrary nicht sicher). Beim Prozessende (lpReserved != nullptr) nicht aufrufen. Danach startet laden() neu.
+// On mission unload (DLL_PROCESS_DETACH with lpReserved == nullptr): release the AI (ki2_ende) and unload op2ki.dll.
+// An older op2ki.dll without ki2_ende stays loaded. Do not call at process exit.
+inline void ende() {
+  if (!modul) return;
+  typedef void (__cdecl *EndeFn)(void*);
+  EndeFn endeFn = (EndeFn)GetProcAddress(modul, "ki2_ende");
+  if (!endeFn && h) { op2::log::line("op2-ki: op2ki.dll ohne ki2_ende -- bleibt geladen"); return; }
+  if (endeFn && h) endeFn(h);
+  h = nullptr; neu = nullptr; param = nullptr; startFn = nullptr; schrittFn = nullptr; befehlFn = nullptr; statusFn = nullptr;
+  FreeLibrary(modul);
+  modul = nullptr; versucht = 0;
+  op2::log::line("op2-ki: beendet, op2ki.dll entladen");
 }
 
 }  // namespace op2ki

@@ -126,10 +126,13 @@ struct MissionSave { int frei; };
 static MissionSave g_save;
 ExportSaveLoadData(g_save)
 
-extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void*) {
+extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void* reserved) {
     if (reason == 1 /* DLL_PROCESS_ATTACH */) {
         op2::crash::installHandler();
         op2::log::setTickSource([] { return TethysGame::Tick(); });
+    } else if (reason == 0 /* DLL_PROCESS_DETACH */) {
+        if (!reserved) op2ki::ende();        // Mission entladen (FreeLibrary), nicht Prozessende: KI freigeben
+        op2::crash::uninstallHandler();      // vorigen Absturzfilter (OPU/Parfait) zuruecksetzen
     }
     return 1;
 }

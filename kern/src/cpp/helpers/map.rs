@@ -24,7 +24,49 @@ pub const MAP_MAX: i32 = 1024;
 pub fn grid_size(z: &State) -> (i32, i32) { (z.width.clamp(0, MAP_MAX), z.height.clamp(0, MAP_MAX)) }
 
 /// C++: int zelle(const Zustand& z, int x, int y)  (op2_ki.hpp:477)
-pub fn cell(world: &mut dyn World, z: &State, x: i32, y: i32) -> i32 { let l = engine(world, z, wrap_x(x), y); world.GetCellType(l) }
+/// Waehrend eines Bebauungsplans liest jede Kachel im Rechenfenster hoechstens einmal ueber die Bruecke (`CellCache`).
+pub fn cell(world: &mut dyn World, z: &State, x: i32, y: i32) -> i32 {
+    let wx = wrap_x(x);
+    let hit = CELL_CACHE.with(|c| c.borrow().as_ref().and_then(|c| c.index(z, wx, y).map(|i| c.cells[i])));
+    match hit {
+        Some(v) if v != CELL_UNREAD => v,
+        Some(_) => {
+            let l = engine(world, z, wx, y); let v = world.GetCellType(l);
+            CELL_CACHE.with(|c| if let Some(c) = c.borrow_mut().as_mut() { if let Some(i) = c.index(z, wx, y) { c.cells[i] = v; } });
+            v
+        }
+        None => { let l = engine(world, z, wx, y); world.GetCellType(l) }
+    }
+}
+
+/// Zelltypen-Zwischenspeicher fuer ein Rechteck der Karte (op2-ki#57, Idee bufke, GitHub fefi-byte/op2-ki PR #6): der
+/// Bebauungsplan fragte je Plan rund 60 000-mal GetCellType ueber die Bruecke (Kandidaten ~40 000, netzAbstand ~8 000,
+/// Gelaende ~7 000, roehreGenau ~5 000), sein Fenster hat aber nur ~7 000 Kacheln. Die Karte aendert sich waehrend eines
+/// Plans nicht (er gibt keine Befehle), darum liefert der Speicher dieselben Werte; gelesen wird erst bei der ersten Frage.
+/// Gilt nur, solange der Waechter aus `cell_cache_begin` lebt (auch bei einem Absturz bleibt nichts Veraltetes liegen).
+struct CellCache { x0: i32, y0: i32, w: i32, h: i32, ux: i32, uy: i32, cells: Vec<i32> }
+const CELL_UNREAD: i32 = i32::MIN;
+impl CellCache {
+    #[inline]
+    fn index(&self, z: &State, x: i32, y: i32) -> Option<usize> {
+        if z.ux != self.ux || z.uy != self.uy || x < self.x0 || y < self.y0 || x >= self.x0 + self.w || y >= self.y0 + self.h { return None; }
+        Some(((y - self.y0) * self.w + (x - self.x0)) as usize)
+    }
+}
+thread_local! { static CELL_CACHE: std::cell::RefCell<Option<CellCache>> = const { std::cell::RefCell::new(None) }; }
+
+/// Waechter des Zwischenspeichers: beim Fallenlassen ist er wieder aus.
+pub struct CellCacheGuard(());
+impl Drop for CellCacheGuard { fn drop(&mut self) { CELL_CACHE.with(|c| *c.borrow_mut() = None); } }
+
+/// Zwischenspeicher fuer die Kacheln x0..x0+w, y0..y0+h (Editor-Koordinaten, auf der Karte) einschalten, bis der Waechter
+/// faellt. Nur verwenden, solange die Karte sich nicht aendert (keine Befehle dazwischen).
+#[must_use]
+pub fn cell_cache_begin(z: &State, x0: i32, y0: i32, w: i32, h: i32) -> CellCacheGuard {
+    let (w, h) = (w.max(0), h.max(0));
+    CELL_CACHE.with(|c| *c.borrow_mut() = Some(CellCache { x0, y0, w, h, ux: z.ux, uy: z.uy, cells: vec![CELL_UNREAD; (w * h) as usize] }));
+    CellCacheGuard(())
+}
 
 /// C++: int abstand2(int ax, int ay, int bx, int by)  (op2_ki.hpp:478)
 pub fn distance2(world: &mut dyn World, ax: i32, ay: i32, bx: i32, by: i32) -> i32 { let dx = wrap_dx(ax - bx); dx * dx + (ay - by) * (ay - by) }

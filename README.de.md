@@ -9,6 +9,21 @@ Dieses Repository enthält, was zum Spielen und Zuschauen gebraucht wird: die KI
 Missionen, dazu [`sim/`](sim/), das die KI ohne Spiel auf op2-sim (dem nativen Engine-Nachbau aus op2-rs) gegen sich
 selbst spielen lässt. Lern- und Messwerkzeuge gehören nicht dazu.
 
+## Neu in v2.1.0
+
+- **Sauberes Spielende:** neuer DLL-Export `ki2_ende` und Header-Aufruf `op2ki::ende()`. Wird die Missions-DLL
+  entladen, gibt sie die KI frei und entlädt auch `op2ki.dll`; die Datei bleibt nicht mehr bis zum Spielende gesperrt.
+  Eine ältere `op2ki.dll` ohne den Export bleibt einfach geladen.
+- **Absturzfilter korrigiert** (`op2_crash.hpp`): die Mission behält den vorigen prozessweiten Absturzfilter
+  (OPU/Parfait), reicht Abstürze nach dem Protokollieren weiter und stellt ihn beim Entladen wieder her; vorher konnte
+  ein Absturz beim Beenden in die entladene Missions-DLL springen und Outpost2.exe hängen lassen.
+- Die Missionen in [`fertig/`](fertig/) sind mit beidem neu gebaut. Missionen für 1.x/2.0 laufen mit der neuen `op2ki.dll`. Einzelheiten: [EINBINDEN.md](EINBINDEN.md#spielende-und-entladen-void-op2kiende).
+
+- **Weniger Brückenrufe** (Ideen von bufke, PRs #6 und #7): `Tick()` und `IsEden(p)` werden einmal je KI-Aufruf
+  gelesen, und der Bebauungsplan liest die Kacheln seines Fensters einmal je Plan (über eine Partie rund 70 % weniger
+  Rufe). Gleiche Entscheidungen wie v2.0.0; der Gewinn liegt im x86-Interpreter von op2-rs, wo jeder Ruf teuer ist.
+- **Baut wieder aus einem frischen Klon:** `kern/src/cpp/build/` fiel in v2.0.0 unter `.gitignore` und ist jetzt dabei.
+
 ## Neu in v2.0.0
 
 - **Mehr Basen:** ein Gründungsplaner entscheidet nach Nutzen gegen Kosten und Risiko, wann und wo weitere Basen

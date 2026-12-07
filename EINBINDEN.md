@@ -2,7 +2,7 @@
 
 *English version: [INTEGRATION.md](INTEGRATION.md)*
 
-Stand: op2-ki **v2.0.0**. Diese Seite beschreibt alles, was eine Mission (oder ein Missions-Editor) braucht, um die KI zu
+Stand: op2-ki **v2.1.0**. Diese Seite beschreibt alles, was eine Mission (oder ein Missions-Editor) braucht, um die KI zu
 benutzen: Laden und Starten, Stellschrauben, Missionsmodus, alle Befehle während des Spiels, alle Rückmeldungen,
 Speichern/Laden und große Karten.
 
@@ -58,6 +58,9 @@ op2ki::start(1, MkXY(1, 1), breite, hoehe, x, y, true, 3, 3, 500);
 
 // AIProc, jeden Tick:
 op2ki::schritt(1);
+
+// DllMain, DLL_PROCESS_DETACH: beim Entladen der Mission die KI freigeben und op2ki.dll entladen
+if (!reserved) op2ki::ende();
 ```
 
 ### `bool op2ki::laden()`
@@ -95,6 +98,42 @@ Jeden Tick aus AIProc, für jeden KI-Spieler. Die KI taktet selbst (Hauptschritt
 Gefechtsführung öfter, große Planungen seltener); den Takt muss die Mission nicht steuern. Seit v2.0.0 bleibt ein Aufruf auch auf großen
 Karten und mit sechs KIs in der Regel unter einem Frame (16 ms), siehe [Abschnitt 3](#3-koordinaten-kartengröße-weltkarten).
 
+### Spielende und Entladen: `void op2ki::ende()`
+
+Seit v2.1.0. Wenn das Spiel die Missions-DLL am Missionsende entlädt (`FreeLibrary`), gibt `ende()` die KI frei
+(DLL-Export `ki2_ende`) und entlädt `op2ki.dll`. Ohne diesen Aufruf bleibt `op2ki.dll` bis zum Spielende geladen und
+unter Windows gesperrt (ein Editor kann sie dann nicht ersetzen). Aufruf in `DllMain` bei `DLL_PROCESS_DETACH`, aber
+nur, wenn die DLL entladen wird (`lpReserved == nullptr`); beim Prozessende (`lpReserved != nullptr`) nichts tun:
+
+```cpp
+#include "op2_crash.hpp"
+
+extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void* reserved) {
+    if (reason == 1 /* DLL_PROCESS_ATTACH */) {
+        op2::crash::installHandler();
+        op2::log::setTickSource([] { return TethysGame::Tick(); });
+    } else if (reason == 0 /* DLL_PROCESS_DETACH */) {
+        if (!reserved) op2ki::ende();        // Mission entladen, nicht Prozessende
+        op2::crash::uninstallHandler();      // vorigen Absturzfilter (OPU/Parfait) zuruecksetzen
+    }
+    return 1;
+}
+```
+
+- `ende()` holt `ki2_ende` per `GetProcAddress`. Eine ältere `op2ki.dll` ohne diesen Export bleibt geladen (ohne
+  Freigabe der Instanz wäre `FreeLibrary` nicht sicher); das Missions-Log meldet dann `op2-ki: op2ki.dll ohne ki2_ende
+  -- bleibt geladen`, sonst `op2-ki: beendet, op2ki.dll entladen`.
+- Nach `ki2_ende` ruft `op2ki.dll` nichts mehr in der Mission auf. Sie startet keine Threads und hält keine Dateien
+  offen; beim Entladen werden nur Speicher und der Partie-Zustand freigegeben. Ein späteres `start`/`laden` lädt die
+  DLL neu.
+- **Absturzfilter (`op2_crash.hpp`):** `installHandler()` merkt sich seit v2.1.0 den vorigen prozessweiten
+  `UnhandledExceptionFilter` (OPU/Parfait). Der Filter der Mission schreibt einen Absturz ins Missions-Log und reicht
+  ihn dann weiter (`EXCEPTION_CONTINUE_SEARCH`) statt ihn zu schlucken. `uninstallHandler()` stellt den vorigen Filter
+  in `DLL_PROCESS_DETACH` wieder her. Vorher zeigte der prozessweite Filter nach dem Entladen der Mission in die
+  entladene DLL, und ein Absturz beim Beenden sprang ins Leere (Outpost2.exe konnte hängen bleiben). Missionen mit
+  eigenem `DllMain` sollten beides übernehmen; der Header bleibt KERNEL32-only.
+- Die mitgelieferten Missionen (Duell, Zuschauen) tun genau das und sind mit den neuen Headern neu gebaut.
+
 ### Weitere Aufrufe
 
 | Aufruf | Zweck | Abschnitt |
@@ -102,6 +141,7 @@ Karten und mit sechs KIs in der Regel unter einem Frame (16 ms), siehe [Abschnit
 | `op2ki::befehl(spieler, text)` | Befehl während des Spiels | [6](#6-befehle-während-des-spiels) |
 | `int op2ki::status(spieler, code)` | Rückmeldung der KI | [7](#7-rückmeldungen-status) |
 | `op2ki::speicher(&save.op2ki)`, `op2ki::fortsetzen()` | Spielstand speichern und laden | [8](#8-speichern-und-laden) |
+| `op2ki::ende()` | beim Entladen der Mission: KI freigeben, `op2ki.dll` entladen | [2](#spielende-und-entladen-void-op2kiende) |
 
 ## 3. Koordinaten, Kartengröße, Weltkarten
 
@@ -437,10 +477,13 @@ Die mitgelieferten Duell- und Zuschau-Missionen nutzen `Speicher` nicht; dort wi
   `op2ki_bruecke.hpp` neu bauen. In v2.0.0 hat sich an den Rufen nichts geändert (nur die Namen in den Kommentaren des
   erzeugten Headers sind jetzt die englischen des Traits).
 - **Exporte von `op2ki.dll`** (cdecl): `ki_abi`, `ki2_neu`, `ki2_parameter`, `ki2_start`, `ki2_schritt`, `ki2_befehl`,
-  `ki2_status`. Die Namen bleiben deutsch, damit ältere Missions-DLLs sie finden. `ki2_befehl`/`ki2_status` gibt es seit
+  `ki2_status`, `ki2_ende`. Die Namen bleiben deutsch, damit ältere Missions-DLLs sie finden. `ki2_befehl`/`ki2_status` gibt es seit
   op2-ki 1.1; `op2ki.hpp` prüft sie beim Laden und kommt ohne sie aus (Befehle wirken dann nicht, `status` liefert 0).
+  `ki2_ende(h)` (seit v2.1.0) gibt die Instanz aus `ki2_neu` frei und setzt den Partie-Zustand zurück; `op2ki::ende()`
+  kommt ohne ihn aus. Missions-DLLs ohne `ende()` laufen mit der neuen `op2ki.dll` wie bisher.
 - **Header-API** (`op2ki::laden`, `parameterText`, `start`, `schritt`, `befehl`, `status`, `Speicher`, `speicher`,
-  `fortsetzen`) ist seit v1.1 unverändert.
+  `fortsetzen`) ist seit v1.1 unverändert; v2.1.0 ergänzt `ende` (und `op2::crash::uninstallHandler` in
+  `op2_crash.hpp`).
 - Ab v2.0.0 heißen die Rust-Bezeichner im Kern englisch (z. B. `cpp::world::World`, `cpp::step`, `cpp::globals`).
   Wer die KI direkt aus Rust an eine andere Engine hängt, siehe [sim/README.md](sim/README.md); für Missions-DLLs
   ändert sich nichts.
@@ -452,7 +495,8 @@ Die mitgelieferten Duell- und Zuschau-Missionen nutzen `Speicher` nicht; dort wi
   `Befehl: neue Basis 1 bei 10,20 (Zweck erz, Bake 26,6)`), Fehler mit `art` `fehler` (z. B. `Befehl: 'rolle=x' ist
   keine Zahl`, `Befehl: unbekannte Stellschraube 'foo'`).
 - Das Missions-Log (`op2::log`) zeigt das Laden der DLL (`Rust-KI 2: op2ki.dll aus …`, `geladen, ABI 1`) und Abstürze
-  innerhalb der KI (`Rust-KI 2: Absturz in schritt …`); die KI fängt solche Fehler ab, das Spiel läuft weiter.
+  innerhalb der KI (`Rust-KI 2: Absturz in schritt …`); die KI fängt solche Fehler ab, das Spiel läuft weiter. Beim
+  Entladen der Mission steht dort `op2-ki: beendet, op2ki.dll entladen`.
 - Zum Ausprobieren: `OPU\logs\KI-Parameter-P<n>.txt` mit `name=wert`-Zeilen ändert Stellschrauben ohne Neubau.
 
 ## 11. Anhang: alle Stellschrauben

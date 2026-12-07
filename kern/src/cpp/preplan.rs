@@ -186,6 +186,8 @@ pub fn plan(world: &mut dyn World, z: &mut State, l: &Situation) {
     hint(world, z, "ki::vorplan/hindernisse");
     let mut n_obstacles = obstacles(world, z, &mut there, 150);    // ohne Plan (gerade geleert)
     let win = Window::around(z, r + WINDOW_MARGIN);
+    // Kacheln im Fenster nur einmal je Plan ueber die Bruecke lesen (op2-ki#57, Idee bufke PR #6)
+    let _cells = cell_cache_begin(z, win.x0, win.y0, win.w, win.h);
     hint(world, z, "ki::vorplan/netzAbstand");
     let dist = super::build::net_distance_in(world, z, &there, n_obstacles, Some(win));
     // Ist schon heute ein Gebaeude zugebaut, pruefen die neuen Plaetze nur sich und die anderen neuen.
